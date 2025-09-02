@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bybit Analyzer - NacerBarkat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #e0f2fe;
+    }
+    .card {
+      max-width: 800px;
+      margin: 2rem auto;
+      padding: 2rem;
+      background-color: white;
+      border-radius: 1rem;
+      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+    }
+    #result {
+      min-height: 150px;
+    }
+  </style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+
+  <div class="card space-y-6">
+    <h1 class="text-3xl font-bold text-blue-900">📊 Bybit Analyzer - nacerbarkat</h1>
+
+    <div class="flex flex-wrap justify-center items-center gap-4">
+      <div>
+        <label for="categorySelect" class="text-sm">Market:</label>
+        <select id="categorySelect" class="p-1 border rounded" onchange="loadSymbols()">
+          <option value="spot">Spot</option>
+          <option value="linear">USDT Perpetual</option>
+          <option value="inverse">Inverse Perpetual</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="symbolSearch" class="text-sm">Search Symbol:</label>
+        <input type="text" id="symbolSearch" class="p-1 border rounded" placeholder="Type to search" oninput="filterSymbols()">
+      </div>
+
+      <div>
+        <label for="symbolSelect" class="text-sm">Symbol:</label>
+        <select id="symbolSelect" class="p-1 border rounded" size="5"></select>
+      </div>
+
+      <div>
+        <label for="intervalSelect" class="text-sm">Interval:</label>
+        <select id="intervalSelect" class="p-1 border rounded">
+          <option value="1">1 Minute</option>
+          <option value="3">3 Minutes</option>
+          <option value="5">5 Minutes</option>
+          <option value="15">15 Minutes</option>
+          <option value="30">30 Minutes</option>
+          <option value="60">1 Hour</option>
+          <option value="240">4 Hours</option>
+          <option value="D">1 Day</option>
+        </select>
+      </div>
+    </div>
+
+    <button onclick="fetchAndAnalyze()" class="bg-blue-600 text-white px-6 py-2 rounded-lg">Analyze</button>
+
+    <div id="loadingIndicator" class="hidden text-blue-600">Analyzing...</div>
+    <div id="result" class="bg-gray-50 p-4 rounded-lg text-left whitespace-pre-wrap">
+      Choose market, symbol & interval, then click analyze.
+    </div>
+  </div>
+
+  <script>
+    const GEMINI_API_KEY = "AIzaSyAoBR03CGgOuvkqmWBcr5eJRrdwzahjUFE" 
+    let allSymbols = [];
+
+    // ✅ JSON الخاص بالأنماط
+    const patterns = {
+      bullish_signals: [
+        {
+  "bullish_signals": [
+    {
+      "name": "Bullish Engulfing",
+      "description": "نموذج انعكاسي صاعد، حيث تغطي شمعة خضراء كبيرة الشمعة الحمراء السابقة بالكامل.",
+      "signal": "شراء",
+      "image_url": "1000056318.jpg"
+    },
+    {
+      "name": "Hammer",
+      "description": "شمعة صاعدة تشبه المطرقة، تظهر بعد اتجاه هابط وتشير إلى انعكاس محتمل.",
+      "signal": "شراء",
+      "image_url": "1000056318.jpg"
+    },
+    {
+      "name": "Morning Star",
+      "description": "نموذج انعكاسي صاعد من ثلاث شموع: شمعة حمراء طويلة، تليها شمعة صغيرة، ثم شمعة خضراء طويلة.",
+      "signal": "شراء",
+      "image_url": "1000056318.jpg"
+    },
+    {
+      "name": "Dragonfly Doji",
+      "description": "شمعة تشبه حرف T، تشير إلى سيطرة المشترين بعد انخفاض في السعر.",
+      "signal": "شراء",
+      "image_url": "1000056320.jpg"
+    },
+    {
+      "name": "Piercing Line",
+      "description": "نموذج صاعد من شمعتين: شمعة حمراء طويلة تتبعها شمعة خضراء تغلق فوق منتصف الشمعة الحمراء السابقة.",
+      "signal": "شراء",
+      "image_url": "1000056320.jpg"
+    },
+    {
+      "name": "Three White Soldiers",
+      "description": "نموذج انعكاسي صاعد قوي مكون من ثلاث شموع خضراء طويلة متتالية ذات إغلاق متصاعد، تشير إلى هيمنة قوية للمشترين.",
+      "signal": "شراء قوي",
+      "image_url": "1000056321.jpg"
+    },
+    {
+      "name": "Bullish Harami",
+      "description": "نموذج انعكاسي صاعد، حيث تكون شمعة صغيرة (خضراء أو حمراء) محاصرة完全 داخل جسم الشمعة الحمراء الكبيرة السابقة. يشير إلى تراجع زخم البيع.",
+      "signal": "انعكاس محتمل (شراء)",
+      "image_url": "1000056322.jpg"
+    },
+    {
+      "name": "Tweezer Bottom",
+      "description": "نموذج انعكاسي صاعد مكون من شمعتين أو أكثر تصل إلى نفس最低 السعر (الدعم). يعكس رفض السوق للهبوط أكثر.",
+      "signal": "شراء",
+      "image_url": "1000056323.jpg"
+    }
+  ],
+  "bearish_signals": [
+    {
+      "name": "Bearish Engulfing",
+      "description": "نموذج انعكاسي هابط، حيث تغطي شمعة حمراء كبيرة الشمعة الخضراء السابقة بالكامل.",
+      "signal": "بيع",
+      "image_url": "1000056318.jpg"
+    },
+    {
+      "name": "Shooting Star",
+      "description": "شمعة هابطة تشبه الشهاب، تظهر بعد اتجاه صاعد وتشير إلى انعكاس محتمل.",
+      "signal": "بيع",
+      "image_url": "1000056318.jpg"
+    },
+    {
+      "name": "Evening Star",
+      "description": "نموذج انعكاسي هابط من ثلاث شموع: شمعة خضراء طويلة، تليها شمعة صغيرة، ثم شمعة حمراء طويلة.",
+      "signal": "بيع",
+      "image_url": "1000056318.jpg"
+    },
+    {
+      "name": "Gravestone Doji",
+      "description": "شمعة تشبه حرف T مقلوب، تشير إلى سيطرة البائعين بعد ارتفاع في السعر.",
+      "signal": "بيع",
+      "image_url": "1000056320.jpg"
+    },
+    {
+      "name": "Hanging Man",
+      "description": "شمعة هابطة تشبه المشنوق، تظهر في قمة الاتجاه الصاعد وتشير إلى انعكاس محتمل.",
+      "signal": "بيع",
+      "image_url": "1000056320.jpg"
+    },
+    {
+      "name": "Dark Cloud Cover",
+      "description": "نموذج هابط من شمعتين: شمعة خضراء طويلة تتبعها شمعة حمراء تغلق تحت منتصف الشمعة الخضراء السابقة.",
+      "signal": "بيع",
+      "image_url": "1000056320.jpg"
+    },
+    {
+      "name": "Three Black Crows",
+      "description": "نموذج انعكاسي هابط قوي مكون من ثلاث شموع حمراء طويلة متتالية ذات إغلاق منخفض، تشير إلى هيمنة قوية للبائعين.",
+      "signal": "بيع قوي",
+      "image_url": "1000056324.jpg"
+    },
+    {
+      "name": "Bearish Harami",
+      "description": "نموذج انعكاسي هابط، حيث تكون شمعة صغيرة (خضراء أو حمراء) محاصرة完全 داخل جسم الشمعة الخضراء الكبيرة السابقة. يشير إلى تراجع زخم الشراء.",
+      "signal": "انعكاس محتمل (بيع)",
+      "image_url": "1000056325.jpg"
+    },
+    {
+      "name": "Tweezer Top",
+      "description": "نموذج انعكاسي هابط مكون من شمعتين أو أكثر تصل إلى نفس最高 السعر (المقاومة). يعكس رفض السوق للصعود أكثر.",
+      "signal": "بيع",
+      "image_url": "1000056326.jpg"
+    }
+  ],
+  "neutral_indecision_patterns": [
+    {
+      "name": "Doji",
+      "description": "شمعة حيث يكون سعر الافتتاغ والإغلاق متقاربين جداً (أو متساويين). تعكس التردد وتعادل القوى بين المشترين والبائعين. تعتبر تحذيراً بحدوث انعكاس، خاصة بعد اتجاه قوي.",
+      "signal": "تردد / تحذير",
+      "image_url": "1000056327.jpg"
+    },
+    {
+      "name": "Spinning Top",
+      "description": "شمعة ذات جسم صغير وفتائل (ظلال) متوسطة الطول من كلا الجانبين. تعكس التردد وعدم قدرة أي من الطرفين على السيطرة.",
+      "signal": "تردد / استمرارية محتملة",
+      "image_url": "1000056328.jpg"
+    }
+  ]
+}
+      ]
+    };
+
+    // ✅ اكتشاف بعض الأنماط من JSON
+    function detectPattern(candles) {
+      const last = candles[candles.length - 1];
+      const prev = candles[candles.length - 2];
+      let detected = null;
+
+      // Bullish Engulfing
+      if (prev.close < prev.open && last.close > last.open && last.close > prev.open && last.open < prev.close) {
+        detected = patterns.bullish_signals.find(p => p.name === "Bullish Engulfing");
+      }
+
+      // Bearish Engulfing
+      if (prev.close > prev.open && last.close < last.open && last.open > prev.close && last.close < prev.open) {
+        detected = patterns.bearish_signals.find(p => p.name === "Bearish Engulfing");
+      }
+
+      return detected;
+    }
+
+    function getAlgeriaTime() {
+      return new Date().toLocaleString("en-US", { timeZone: "Africa/Algiers", hour12: false });
+    }
+
+    async function loadSymbols() {
+      const category = document.getElementById("categorySelect").value;
+      let url;
+
+      if(category === "spot") {
+        url = "https://api.bybit.com/v5/market/instruments-info?category=spot";
+      } else if(category === "linear") {
+        url = "https://api.bybit.com/v5/market/instruments-info?category=linear";
+      } else {
+        url = "https://api.bybit.com/v5/market/instruments-info?category=inverse";
+      }
+
+      try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if(!data.result || !data.result.list) throw new Error("No symbols");
+
+        allSymbols = data.result.list.map(sym => sym.symbol);
+        filterSymbols();
+      } catch(err) {
+        console.error("Error loading symbols:", err);
+      }
+    }
+
+    function filterSymbols() {
+      const search = document.getElementById("symbolSearch").value.toUpperCase();
+      const select = document.getElementById("symbolSelect");
+      select.innerHTML = "";
+      allSymbols
+        .filter(sym => sym.includes(search))
+        .forEach(sym => {
+          const option = document.createElement("option");
+          option.value = sym;
+          option.textContent = sym;
+          select.appendChild(option);
+        });
+    }
+
+    async function fetchAndAnalyze() {
+      const category = document.getElementById("categorySelect").value;
+      const symbol = document.getElementById("symbolSelect").value;
+      const interval = document.getElementById("intervalSelect").value;
+      const resultEl = document.getElementById("result");
+      const loadingEl = document.getElementById("loadingIndicator");
+
+      const entryTime = getAlgeriaTime();
+      resultEl.classList.add('hidden');
+      loadingEl.classList.remove('hidden');
+
+      const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${symbol}&interval=${interval}&limit=10`;
+
+      try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if(!data.result || !data.result.list) throw new Error("No candles");
+
+        const candles = data.result.list.map(c => ({
+          datetime: new Date(Number(c[0])).toISOString(),
+          open: parseFloat(c[1]),
+          high: parseFloat(c[2]),
+          low: parseFloat(c[3]),
+          close: parseFloat(c[4]),
+        }));
+
+        // ✅ تحليل محلي من JSON
+        const localPattern = detectPattern(candles);
+
+        // ✅
+        const prompt = `
+أنت محلل تداول محترف.
+حلل هذه الشموع (${symbol} - ${interval}):
+${JSON.stringify(candles, null, 2)}
+
+أعطني النتيجة باحتراف:
+- التوصية: "شراء" أو "بيع" أو "لا شيء"
+- سعر الدخول (Entry)
+- سعر الخروج (Exit)
+- وقف الخسارة (SL)
+- سبب مختصر جدًا
+        `;
+
+        const aiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+
+        const aiData = await aiRes.json();
+        const reply = aiData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        const exitTime = getAlgeriaTime();
+
+        loadingEl.classList.add('hidden');
+        resultEl.classList.remove('hidden');
+        resultEl.style.color = "black";
+
+        resultEl.innerHTML = `
+⏱ Entry Time (Algeria): ${entryTime}
+⏱ Exit Time (Algeria): ${exitTime}
+
+📊 <b>محلل نصرو:</b>
+${reply || "No signal."}
+
+<hr>
+📌 <b>إشارة محلية (JSON):</b>
+${localPattern ? `<b>${localPattern.signal} - ${localPattern.name}</b><br>${localPattern.description}<br><img src="${localPattern.image_url}" width="150">` : "لا يوجد تطابق."}
+        `;
+      } catch(err) {
+        loadingEl.classList.add('hidden');
+        resultEl.classList.remove('hidden');
+        resultEl.innerText = "Error: " + err.message;
+        resultEl.style.color = "red";
+      }
+    }
+
+    // تحميل الرموز عند فتح الصفحة
+    loadSymbols();
+  </script>
+</body>
+</html>
